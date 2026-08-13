@@ -17,13 +17,11 @@
         "BridgeUrl": "mqtt.test.de",
         "BridgePort": 8883,
         "UseTls": true,
-        "BridgeUser": [
-            {
-                "UserName": "Hans",
-                "Password": "Test",
-                "ClientId": "Hans"
-            }
-        ]
+        "BridgeUser": {
+            "UserName": "Hans",
+            "Password": "Test",
+            "ClientId": "Hans"
+        }
     }
 }
 ```

@@ -90,9 +90,11 @@ public sealed class MqttServiceConfiguration
             throw new Exception("The bridge port is invalid.");
         }
 
-        if (this.BridgeUser is default(BridgeUser))
+        if (string.IsNullOrWhiteSpace(this.BridgeUser.UserName)
+            && string.IsNullOrWhiteSpace(this.BridgeUser.Password)
+            && string.IsNullOrWhiteSpace(this.BridgeUser.ClientId))
         {
-            throw new Exception("The bridge users are invalid.");
+            throw new Exception("The bridge user is invalid.");
         }
 
         return true;

@@ -16,6 +16,11 @@ namespace MqttBridge;
 public sealed class MqttService : BackgroundService
 {
     /// <summary>
+    /// The maximum delay between two reconnect attempts of the bridge client in seconds.
+    /// </summary>
+    private const int MaximumReconnectDelayInSeconds = 60;
+
+    /// <summary>
     /// The logger.
     /// </summary>
     private readonly ILogger logger;
@@ -24,6 +29,11 @@ public sealed class MqttService : BackgroundService
     /// The service name.
     /// </summary>
     private readonly string serviceName;
+
+    /// <summary>
+    /// The cancellation token source that is cancelled when the service is stopped.
+    /// </summary>
+    private readonly CancellationTokenSource cancellationTokenSource = new();
 
     /// <summary>
     /// The bytes divider. (Used to convert from bytes to kilobytes and so on).
@@ -36,19 +46,24 @@ public sealed class MqttService : BackgroundService
     private IMqttClient? mqttClient;
 
     /// <summary>
+    /// The MQTT server.
+    /// </summary>
+    private MqttServer? mqttServer;
+
+    /// <summary>
     /// The MQTT client options.
     /// </summary>
     private MqttClientOptions? clientOptions;
 
     /// <summary>
-    /// The cancellation token.
-    /// </summary>
-    private CancellationToken cancellationToken;
-
-    /// <summary>
     /// The retry attempts counter.
     /// </summary>
     private int retryAttempts;
+
+    /// <summary>
+    /// A value indicating whether a reconnect of the bridge client is already running or not.
+    /// </summary>
+    private int isReconnecting;
 
     /// <summary>
     /// Gets or sets the MQTT service configuration.
@@ -80,9 +95,8 @@ public sealed class MqttService : BackgroundService
         }
 
         this.logger.Information("Starting service");
-        this.cancellationToken = cancellationToken;
         await this.StartMqttClient();
-        this.StartMqttServer();
+        await this.StartMqttServer();
         this.logger.Information("Service started");
         await base.StartAsync(cancellationToken);
     }
@@ -90,7 +104,30 @@ public sealed class MqttService : BackgroundService
     /// <inheritdoc cref="BackgroundService"/>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
+        this.logger.Information("Stopping service");
+        await this.cancellationTokenSource.CancelAsync();
+
+        if (this.mqttClient is not null)
+        {
+            this.mqttClient.DisconnectedAsync -= this.HandleBridgeClientDisconnectedAsync;
+        }
+
+        if (this.mqttServer is not null)
+        {
+            await this.mqttServer.StopAsync();
+        }
+
         await base.StopAsync(cancellationToken);
+        this.logger.Information("Service stopped");
+    }
+
+    /// <inheritdoc cref="BackgroundService"/>
+    public override void Dispose()
+    {
+        this.cancellationTokenSource.Dispose();
+        this.mqttServer?.Dispose();
+        this.mqttClient?.Dispose();
+        base.Dispose();
     }
 
     /// <inheritdoc cref="BackgroundService"/>
@@ -181,7 +218,7 @@ public sealed class MqttService : BackgroundService
         try
         {
             args.ProcessPublish = true;
-            await this.mqttClient!.PublishAsync(args.ApplicationMessage, this.cancellationToken);
+            await this.mqttClient!.PublishAsync(args.ApplicationMessage, this.cancellationTokenSource.Token);
             this.LogMessage(args);
         }
         catch (Exception ex)
@@ -191,25 +228,63 @@ public sealed class MqttService : BackgroundService
     }
 
     /// <summary>
-    /// Validates the MQTT client disconnect.
+    /// Logs the disconnect of a client from the local MQTT server.
     /// </summary>
     /// <param name="args">The arguments.</param>
     /// <returns>A <see cref="Task"/> representing any asynchronous operation.</returns>
-    private async Task HandleClientDisconnectedAsync(ClientDisconnectedEventArgs args)
+    private Task HandleClientDisconnectedAsync(ClientDisconnectedEventArgs args)
     {
+        this.logger.Information(
+            "Client disconnected: ClientId = {ClientId}, DisconnectType = {DisconnectType}",
+            args.ClientId,
+            args.DisconnectType);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Reconnects the bridge client after it lost its connection to the bridge server.
+    /// </summary>
+    /// <param name="args">The arguments.</param>
+    /// <returns>A <see cref="Task"/> representing any asynchronous operation.</returns>
+    private async Task HandleBridgeClientDisconnectedAsync(MqttClientDisconnectedEventArgs args)
+    {
+        // A failed connect raises this event again, the flag keeps exactly one retry loop running.
+        if (Interlocked.CompareExchange(ref this.isReconnecting, 1, 0) == 1)
+        {
+            return;
+        }
+
         try
         {
-            var seconds = Math.Pow(2, this.retryAttempts);
-            var maxSeconds = Math.Max(seconds, 60);
-            var timeToWait = TimeSpan.FromSeconds(maxSeconds);
-            await Task.Delay(timeToWait, this.cancellationToken);
-            await this.mqttClient!.ConnectAsync(this.clientOptions, this.cancellationToken);
-            this.retryAttempts = 0;
+            this.logger.Warning("The bridge client was disconnected: Reason = {Reason}", args.Reason);
+
+            while (!this.cancellationTokenSource.IsCancellationRequested)
+            {
+                // The delay doubles with every attempt up to the maximum, the first attempt waits one second.
+                var seconds = Math.Min(Math.Pow(2, this.retryAttempts), MaximumReconnectDelayInSeconds);
+
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(seconds), this.cancellationTokenSource.Token);
+                    await this.mqttClient!.ConnectAsync(this.clientOptions, this.cancellationTokenSource.Token);
+                    this.retryAttempts = 0;
+                    this.logger.Information("The bridge client is connected again");
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    this.retryAttempts++;
+                    this.logger.Error("An error occurred: {Exception}.", ex);
+                }
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            this.retryAttempts++;
-            this.logger.Error("An error occurred: {Exception}.", ex);
+            Interlocked.Exchange(ref this.isReconnecting, 0);
         }
     }
 
@@ -244,25 +319,27 @@ public sealed class MqttService : BackgroundService
         }
 
         this.mqttClient = new MqttClientFactory().CreateMqttClient();
-        await this.mqttClient!.ConnectAsync(this.clientOptions, this.cancellationToken);
+        this.mqttClient.DisconnectedAsync += this.HandleBridgeClientDisconnectedAsync;
+        await this.mqttClient.ConnectAsync(this.clientOptions, this.cancellationTokenSource.Token);
     }
 
     /// <summary>
     /// Starts the MQTT server.
     /// </summary>
-    private void StartMqttServer()
+    /// <returns>A <see cref="Task"/> representing any asynchronous operation.</returns>
+    private async Task StartMqttServer()
     {
         var optionsBuilder = new MqttServerOptionsBuilder()
             .WithDefaultEndpoint()
             .WithDefaultEndpointPort(this.MqttServiceConfiguration.Port)
             .WithEncryptedEndpointPort(this.MqttServiceConfiguration.TlsPort);
 
-        var mqttServer = new MqttServerFactory().CreateMqttServer(optionsBuilder.Build());
-        mqttServer.ValidatingConnectionAsync += this.ValidateConnectionAsync;
-        mqttServer.InterceptingSubscriptionAsync += this.InterceptSubscriptionAsync;
-        mqttServer.InterceptingPublishAsync += this.InterceptApplicationMessagePublishAsync;
-        mqttServer.ClientDisconnectedAsync += this.HandleClientDisconnectedAsync;
-        mqttServer.StartAsync();
+        this.mqttServer = new MqttServerFactory().CreateMqttServer(optionsBuilder.Build());
+        this.mqttServer.ValidatingConnectionAsync += this.ValidateConnectionAsync;
+        this.mqttServer.InterceptingSubscriptionAsync += this.InterceptSubscriptionAsync;
+        this.mqttServer.InterceptingPublishAsync += this.InterceptApplicationMessagePublishAsync;
+        this.mqttServer.ClientDisconnectedAsync += this.HandleClientDisconnectedAsync;
+        await this.mqttServer.StartAsync();
     }
 
     /// <summary> 
