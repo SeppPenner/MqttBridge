@@ -5,6 +5,8 @@ VisualStudioVersion = 16.0.29503.13
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MqttBridge", "MqttBridge\MqttBridge.csproj", "{FBBE4C77-5DB8-4B9A-8098-620DC967FFE0}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MqttBridge.Tests", "MqttBridge.Tests\MqttBridge.Tests.csproj", "{BBE19C64-6767-4D11-8AE4-AA6196863851}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -15,10 +17,10 @@ Global
 		{FBBE4C77-5DB8-4B9A-8098-620DC967FFE0}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{FBBE4C77-5DB8-4B9A-8098-620DC967FFE0}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{FBBE4C77-5DB8-4B9A-8098-620DC967FFE0}.Release|Any CPU.Build.0 = Release|Any CPU
-		{F30566CF-2D27-47EA-8185-66F33AA2F4DD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{F30566CF-2D27-47EA-8185-66F33AA2F4DD}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{F30566CF-2D27-47EA-8185-66F33AA2F4DD}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{F30566CF-2D27-47EA-8185-66F33AA2F4DD}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BBE19C64-6767-4D11-8AE4-AA6196863851}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BBE19C64-6767-4D11-8AE4-AA6196863851}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BBE19C64-6767-4D11-8AE4-AA6196863851}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BBE19C64-6767-4D11-8AE4-AA6196863851}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
