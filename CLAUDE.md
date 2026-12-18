@@ -66,7 +66,7 @@ dotnet build src/MqttBridge.sln -c Release
 dotnet test src/MqttBridge.sln -c Release
 ```
 
-- Single target framework `net10.0` in both projects, no multi-targeting. Runtime identifiers
+- Single target framework `net11.0` in both projects, no multi-targeting. Runtime identifiers
   appear only on the publish command lines in the three batch files (`linux-x64`, `linux-arm`,
   `win-x64`), never in a project file.
 - All build properties live directly in the two `.csproj` files and are duplicated there. There is
